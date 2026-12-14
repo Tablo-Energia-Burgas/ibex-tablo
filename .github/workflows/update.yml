@@ -1,10 +1,9 @@
-yaml
 name: Обновяване на цените
 
 on:
   schedule:
-    - cron: "7 * * * *"
-  workflow_dispatch:
+    - cron: "7 * * * *"   # всеки час, в 7-ата минута
+  workflow_dispatch:       # ръчно пускане от раздел Actions
   push:
     branches: [main]
 

@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-25T12:53:46Z",
+ "updated": "2026-12-25T22:42:10Z",
  "source": "ENTSO-E Transparency Platform, Day-ahead prices, BG",
  "unit": "EUR/MWh",
  "days": {
@@ -9416,7 +9416,7 @@
    332.52
   ],
   "2026-12-15": [
-   257.72,
+   null,
    255.5,
    285.81,
    252.93,

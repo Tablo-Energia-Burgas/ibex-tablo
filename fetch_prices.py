@@ -20,9 +20,10 @@ API = "https://web-api.tp.entsoe.eu/api"
 DOMAIN = "10YCA-BULGARIA-R"  # ценова зона България
 TZ = ZoneInfo("Europe/Sofia")
 DATA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data.json")
-FETCH_DAYS_BACK = 10      # колко дни назад се теглят при всяко пускане
+FETCH_DAYS_BACK = 35      # колко дни назад се теглят при всяко пускане
 INITIAL_DAYS_BACK = 360   # колко дни назад се теглят при първото пускане (ENTSO-E позволява до 1 година)
 HISTORY_DAYS = 800        # колко дни се пазят във файла
+RETRY_WAITS = (10, 30, 60, 120)  # секунди изчакване между опитите за връзка
 
 
 def local(tag):
@@ -53,7 +54,7 @@ def fetch_xml(token, start, end):
     }
     url = API + "?" + urllib.parse.urlencode(params)
     last_error = None
-    for attempt in range(3):
+    for wait in RETRY_WAITS + (None,):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "ibex-tablo/1.0"})
             with urllib.request.urlopen(req, timeout=90) as resp:
@@ -68,7 +69,9 @@ def fetch_xml(token, start, end):
                 break
         except Exception as e:  # мрежова грешка
             last_error = str(e)
-        time.sleep(5 * (attempt + 1))
+        if wait is not None:
+            print("Неуспешен опит (%s). Нов опит след %d сек." % (last_error, wait))
+            time.sleep(wait)
     raise RuntimeError("Грешка при връзка с ENTSO-E: %s" % last_error)
 
 
@@ -118,6 +121,19 @@ def hourly(slots):
     return days
 
 
+def merge(old, fresh):
+    """Добавя новите цени към старите. Липсващ час в новите не изтрива вече записана цена.
+
+    Денят в ENTSO-E започва в 01:00 българско време, затова първият час на най-стария
+    изтеглен ден винаги липсва.
+    """
+    days = dict(old)
+    for d, values in fresh.items():
+        before = old.get(d) or [None] * 24
+        days[d] = [b if v is None else v for v, b in zip(values, before)]
+    return days
+
+
 def load_existing():
     try:
         with open(DATA_FILE, encoding="utf-8") as f:
@@ -151,8 +167,7 @@ def main():
 
     fresh = hourly(slots)
     old = load_existing()
-    days = dict(old.get("days", {}))
-    days.update(fresh)
+    days = merge(old.get("days", {}), fresh)
     cutoff = (today - timedelta(days=HISTORY_DAYS)).isoformat()
     days = {d: v for d, v in sorted(days.items()) if d >= cutoff}
 

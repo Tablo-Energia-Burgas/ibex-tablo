@@ -75,13 +75,12 @@
   .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0; }
   .panel h2 { font-family: var(--font-display); font-size: 18px; margin: 0 0 2px; font-weight: 700; }
   .panel .note { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
-  .chart-scroll { overflow-x: auto; }
-  .chart-scroll svg { display: block; width: 100%; min-width: 580px; height: auto; }
+  .chart-box svg { display: block; width: 100%; height: auto; }
   .ax { fill: var(--muted); font-size: 11px; font-family: var(--font-body); }
   .grid { stroke: var(--line); stroke-width: 1; }
   .zero { stroke: var(--muted); stroke-width: 1; }
   .avg-line { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; }
-  .avg-text { fill: var(--accent); font-size: 11px; font-weight: 600; font-family: var(--font-body); }
+  .avg-text { fill: var(--accent); stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; paint-order: stroke; font-size: 11px; font-weight: 600; font-family: var(--font-body); }
   .sun-text { fill: var(--muted); font-size: 11px; font-family: var(--font-body); }
   .bar { fill: var(--bar); }
   .bar.hi { fill: var(--good); }
@@ -132,7 +131,7 @@
   <section class="panel" id="chart-panel" hidden>
     <h2 id="chart-title">Цена по часове</h2>
     <p class="note" id="chart-note"></p>
-    <div class="chart-scroll"><svg id="chart" role="img" aria-labelledby="chart-title"></svg></div>
+    <div class="chart-box"><svg id="chart" role="img" aria-labelledby="chart-title"></svg></div>
     <div class="legend">
       <span class="l-hi">3 най-високи часа</span>
       <span class="l-lo">3 най-ниски часа</span>
@@ -198,6 +197,9 @@
     return '<div class="tile"><div class="label">' + label + '</div><div class="value num">' + value + ' <small>€/MWh</small></div><div class="sub">' + sub + '</div></div>';
   }
 
+  // Цените за утре още не са излезли: има само часа 00:00–01:00, който идва от днешния търг.
+  function unpublished(iso) { return iso >= nowSofia().date && nums(data.days[iso]).length < 20; }
+
   function pickDefault() {
     var days = Object.keys(data.days).filter(function (d) { return nums(data.days[d]).length > 0; }).sort();
     var t = nowSofia().date, tomorrow = addDays(t, 1);
@@ -207,7 +209,7 @@
   }
 
   function buildSelect() {
-    var days = Object.keys(data.days).filter(function (d) { return nums(data.days[d]).length > 0; }).sort();
+    var days = Object.keys(data.days).filter(function (d) { return nums(data.days[d]).length > 0 && !unpublished(d); }).sort();
     if (!selected) selected = pickDefault();
     $("date").value = selected || "";
     $("date").min = days.length ? days[0] : "";
@@ -224,7 +226,8 @@
   }
 
   function drawChart(vals, isToday, hi, lo, dayAvg) {
-    var W = 720, H = 300, m = { l: 46, r: 12, t: 22, b: 30 };
+    // На тесен екран графиката се чертае по-тясна, за да се виждат всички 24 часа.
+    var W = Math.max(280, Math.min(720, $("chart").parentNode.clientWidth || 720)), H = W < 560 ? 240 : 300, m = { l: 46, r: 12, t: 22, b: 30 };
     var iw = W - m.l - m.r, ih = H - m.t - m.b;
     var present = nums(vals), mx = Math.max.apply(null, present), mn = Math.min.apply(null, present);
     var step = (mx - Math.min(0, mn)) > 250 ? 100 : 50;
@@ -234,7 +237,7 @@
     function y(v) { return m.t + ih * (yMax - v) / (yMax - yMin); }
     var bw = (iw / 24) * 0.68, off = ((iw / 24) - bw) / 2;
     var s = '<rect x="' + x(9) + '" y="' + m.t + '" width="' + (x(16) - x(9)) + '" height="' + ih + '" fill="var(--sun)"/>';
-    s += '<text class="sun-text" x="' + (x(9) + 4) + '" y="' + (m.t + 12) + '">Слънчеви часове</text>';
+    if (W >= 560) s += '<text class="sun-text" x="' + (x(9) + 4) + '" y="' + (m.t + 12) + '">Слънчеви часове</text>';
     for (var t = yMin; t <= yMax; t += step) {
       s += '<line class="' + (t === 0 ? "zero" : "grid") + '" x1="' + m.l + '" x2="' + (W - m.r) + '" y1="' + y(t) + '" y2="' + y(t) + '"/>';
       s += '<text class="ax" x="' + (m.l - 6) + '" y="' + (y(t) + 4) + '" text-anchor="end">' + t + '</text>';
@@ -270,14 +273,15 @@
 
   function render() {
     var vals = data && selected ? data.days[selected] : null;
-    var present = nums(vals);
+    var pending = !!(data && selected) && unpublished(selected);
+    var present = pending ? [] : nums(vals);
     ["chart-panel", "lists", "refs-panel"].forEach(function (id) { $(id).hidden = !present.length; });
     $("tiles").innerHTML = "";
     showMsg("");
     if (!present.length) {
       $("lede").textContent = "";
       var f = window.__firstDay, l = window.__lastDay;
-      showMsg("За " + dayLabel(selected) + " няма почасови цени. " + (f ? "Налични са дните от " + f.split("-").reverse().join(".") + " до " + l.split("-").reverse().join(".") + "." : "") +
+      showMsg((pending ? "Цените за " + dayLabel(selected).toLowerCase() + " още не са публикувани. " : "За " + dayLabel(selected).toLowerCase() + " няма почасови цени. ") + (f ? "Налични са дните от " + f.split("-").reverse().join(".") + " до " + l.split("-").reverse().join(".") + "." : "") +
         " Цените за следващия ден се публикуват след 13:00-14:00 ч.");
       return;
     }
@@ -351,6 +355,12 @@
   $("nextday").addEventListener("click", function () { if (selected) go(addDays(selected, 1)); });
   $("reload").addEventListener("click", load);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) load(); });
+  var lastWidth = window.innerWidth;
+  window.addEventListener("resize", function () {
+    if (window.innerWidth === lastWidth) return;
+    lastWidth = window.innerWidth;
+    if (data && selected) render();
+  });
   setInterval(load, 5 * 60 * 1000);
   load();
 })();

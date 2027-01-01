@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment2.outputs.page_url || steps.pages.outputs.base_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -45,11 +45,43 @@ jobs:
           mkdir _site
           cp index.html data.json _site/
 
-      - uses: actions/configure-pages@v5
+      - id: pages
+        uses: actions/configure-pages@v5
 
-      - uses: actions/upload-pages-artifact@v3
+      # Сравнява се с публикуваната страница, а не с последния запис в Git.
+      # Така неуспешно публикуване се наваксва при следващото пускане.
+      - name: Има ли нещо ново за публикуване
+        id: check
+        env:
+          BASE_URL: ${{ steps.pages.outputs.base_url }}
+        run: |
+          changed=false
+          if [ "$GITHUB_EVENT_NAME" != "schedule" ]; then changed=true; fi
+          for f in index.html data.json; do
+            if ! curl -fsSL --retry 2 --max-time 30 "${BASE_URL%/}/$f?run=$GITHUB_RUN_ID" -o "$RUNNER_TEMP/$f" \
+               || ! cmp -s "$RUNNER_TEMP/$f" "_site/$f"; then
+              changed=true
+            fi
+          done
+          echo "Публикуване: $changed"
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
+      - if: steps.check.outputs.changed == 'true'
+        uses: actions/upload-pages-artifact@v3
         with:
           path: _site
 
-      - id: deployment
+      - name: Публикуване
+        id: deployment
+        if: steps.check.outputs.changed == 'true'
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      - name: Изчакване преди втори опит
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 60
+
+      - name: Публикуване (втори опит)
+        id: deployment2
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4
